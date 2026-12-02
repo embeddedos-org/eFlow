@@ -47,6 +47,21 @@ def test_notification_gets_no_reply():
     assert handle_message({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
 
 
+def test_null_id_request_gets_a_reply():
+    """JSON-RPC 2.0: a request with ``"id": null`` is not a notification.
+
+    A notification is a request WITHOUT the ``"id"`` member.  ``"id": null``
+    is a valid (if discouraged) request id, and the server MUST reply.
+    The previous code used ``msg.get("id")`` which returns None for both
+    missing and null, silently dropping the response.
+    """
+    reply = handle_message(
+        {"jsonrpc": "2.0", "id": None, "method": "tools/list"})
+    assert reply is not None, "id:null request must get a reply"
+    assert reply["id"] is None
+    assert "result" in reply
+
+
 def test_tools_list_shows_eflow_validate():
     reply = handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     tools = reply["result"]["tools"]

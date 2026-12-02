@@ -88,12 +88,13 @@ def handle_message(msg: Any) -> Optional[Dict[str, Any]]:
             "invalid JSON-RPC 2.0 message",
         )
     method = msg.get("method")
-    msg_id = msg.get("id")
     params = msg.get("params") or {}
 
-    # Notifications (no id) get no reply.
-    if msg_id is None:
+    # JSON-RPC 2.0: a Notification is a Request without an "id" member.
+    # "id": null is a valid (if discouraged) request id, not a notification.
+    if "id" not in msg:
         return None
+    msg_id = msg["id"]
 
     if method == "initialize":
         return _handle_initialize(msg_id, params if isinstance(params, dict) else {})
