@@ -301,6 +301,9 @@ def tick(nodes: Dict[str, _Node],
 
 def run_flow(flow: Dict[str, Any], ticks: int = 20) -> Dict[str, List[Any]]:
     """Load a flow and run it for ``ticks`` ticks; return the sink log."""
+    if not isinstance(ticks, int) or isinstance(ticks, bool) or ticks < 1:
+        raise FlowError(
+            f"ticks must be a positive integer, got {ticks!r}")
     nodes, edges, order = load(flow)
     log: Dict[str, List[Any]] = {}
     for t in range(ticks):
