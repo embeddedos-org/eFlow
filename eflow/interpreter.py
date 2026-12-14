@@ -182,9 +182,10 @@ def load(flow: Dict[str, Any]) -> Tuple[Dict[str, _Node], List[Tuple[str, str, s
     port with no edge or more than one, or cycles (the cycle path is
     included in the message).
     """
-    if flow.get("version") != FLOW_VERSION:
+    version = flow.get("version")
+    if isinstance(version, bool) or version != FLOW_VERSION:
         raise FlowError(
-            f"unsupported flow version {flow.get('version')!r} "
+            f"unsupported flow version {version!r} "
             f"(interpreter supports {FLOW_VERSION})")
 
     nodes: Dict[str, _Node] = {}
