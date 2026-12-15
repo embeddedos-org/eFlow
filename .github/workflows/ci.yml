@@ -1,18 +1,108 @@
 name: CI
 
+# Every push and pull-request check for this repository lives in this file:
+# the pytest suite and sample-flow smoke runs, server.json validation, and
+# the workflow allowlist guard.
+# governance/workflows.json in embeddedos-org/.github limits this repository
+# to a fixed set of workflow files; add a job to an existing file instead of
+# adding a file.
+#
+# Pull requests get CI/CD only after review. On a pull request only the
+# workflow guard runs until the pull request has an approving review from a
+# maintainer or a trusted review bot (see reusable-approval-gate.yml in
+# embeddedos-org/.github); the approval itself (pull_request_review) then
+# starts the CI/CD jobs, and later pushes to an approved pull request run them
+# again. Pushes and manual runs are not gated.
+#
+# Pull requests are accepted into any base branch so the workflow guard
+# checks every pull request; each CI/CD job keeps its original base-branch,
+# push-branch and path filters in its `if:`.
 on:
   push:
     branches: [master, main]
   pull_request:
-    branches: [master, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  # A review that is not an approval starts a run whose jobs all skip; give it
+  # its own group so it never cancels a CI run that is in progress.
+  group: ci-${{ github.event.pull_request.number || github.ref }}${{ github.event_name == 'pull_request_review' && github.event.review.state != 'approved' && format('-review-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
 jobs:
+  # CI/CD gate: 'true' for every non-pull-request event, and for a pull
+  # request with an approving review.
+  approval:
+    if: github.event_name != 'pull_request_review' || github.event.review.state == 'approved'
+    # The gate reads the pull request's reviews; a called workflow cannot
+    # have more permissions than its caller grants.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: embeddedos-org/.github/.github/workflows/reusable-approval-gate.yml@master
+
+  # Fails when .github/workflows/ holds a file that governance/workflows.json
+  # in embeddedos-org/.github does not allow. Runs on every pull request,
+  # approved or not, and on every push; not again for a review.
+  workflow-guard:
+    uses: embeddedos-org/.github/.github/workflows/reusable-workflow-guard.yml@master
+
+  # Path filters for the jobs below. A workflow has one `paths:` list, so
+  # per-job filters are computed here from the commit range instead.
+  # Pushes with no usable `before` commit, and manual runs, select every job.
+  changes:
+    name: Detect changed paths
+    needs: approval
+    if: needs.approval.outputs.approved == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      server_json: ${{ steps.diff.outputs.server_json }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          all=false
+          case "$EVENT" in
+            pull_request|pull_request_review) range="HEAD^1..HEAD" ;;
+            push)
+              if [[ "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+                all=true
+              else
+                range="$BEFORE..$GITHUB_SHA"
+              fi ;;
+            *) all=true ;;
+          esac
+          changed() {
+            if $all; then echo true; return; fi
+            if [ -n "$(git diff --name-only "$range" -- "$@")" ]; then echo true; else echo false; fi
+          }
+          {
+            # Was server-json.yml's `paths:` (its own file is now this one).
+            echo "server_json=$(changed server.json eflow/__init__.py .github/workflows/ci.yml)"
+          } | tee -a "$GITHUB_OUTPUT"
+
   test:
     name: Test (Python ${{ matrix.python-version }})
+    # Pull requests: into master/main only (was `pull_request: branches:
+    # [master, main]`).
+    needs: approval
+    if: >-
+      needs.approval.outputs.approved == 'true'
+      && (github.event.pull_request == null || contains(fromJSON('["master","main"]'), github.event.pull_request.base.ref))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -31,3 +121,20 @@ jobs:
         run: |
           python -m eflow.interpreter eflow/flows/temp_monitor.json --ticks 5
           python -m eflow.interpreter eflow/flows/fan_control.json --ticks 5
+
+  # Was server-json.yml. It ran on pushes to master and on pull requests into
+  # any branch, only when server.json, eflow/__init__.py or its workflow file
+  # changed, and never on workflow_dispatch.
+  server-json:
+    needs: [approval, changes]
+    if: >-
+      needs.approval.outputs.approved == 'true'
+      && needs.changes.outputs.server_json == 'true'
+      && (github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
+      || (github.event_name == 'push' && github.ref == 'refs/heads/master'))
+    uses: embeddedos-org/.github/.github/workflows/reusable-server-json.yml@master
+    with:
+      server_json_path: server.json
+      # Must equal __version__ in eflow/__init__.py — bump both
+      # together. The reusable validator fails on drift.
+      expected_version: "0.1.0"

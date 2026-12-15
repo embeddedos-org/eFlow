@@ -31,10 +31,11 @@ generation and the EoStudio visual editors do not exist yet. (Provenance:
 - `docs/wiki/` - source-controlled copies of the six published GitHub Wiki
   pages. They predate the prototype and still describe a documentation-only
   repository.
-- `.github/workflows/ci.yml` - pytest on Python 3.10, 3.11, and 3.12, and a
-  smoke run of the two example flows.
-- `.github/workflows/server-json.yml` - `server.json` validation.
-- `.github/workflows/linked-issue.yml` - organization linked-issue policy caller.
+- `.github/workflows/ci.yml` - pytest on Python 3.10, 3.11, and 3.12, a
+  smoke run of the two example flows, `server.json` validation, and the
+  organization workflow allowlist guard. On pull requests the CI jobs wait
+  for an approving review.
+- `.github/workflows/pr-policy.yml` - organization linked-issue policy caller.
 - `.github/PULL_REQUEST_TEMPLATE.md` - repository pull request checklist.
 
 ## Development
@@ -45,6 +46,8 @@ Python standard library at runtime; CI tests it on Python 3.10, 3.11, and
 everything from a checkout. Do not invent project commands or introduce a
 second runtime. Do not describe target code generation or visual editing as
 available until they exist in this repository.
+
+- Do not add GitHub Actions workflow files. This repository may only have the workflow files listed in governance/workflows.json in embeddedos-org/.github (ci.yml, pr-policy.yml, codeql.yml, scorecard.yml, scheduled.yml, release.yml, docs.yml). Add a job to one of those files; CI's workflow-guard job fails on any other file.
 
 ## Validation
 

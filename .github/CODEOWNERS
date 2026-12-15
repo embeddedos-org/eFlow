@@ -1,0 +1,2 @@
+# Workflow files are limited by governance/workflows.json in embeddedos-org/.github; changes to them need an owner review.
+/.github/workflows/  @srpatcha
