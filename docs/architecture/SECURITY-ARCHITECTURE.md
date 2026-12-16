@@ -42,6 +42,49 @@ flowchart LR
 | Pull-request contributions to CI | Untrusted code in pull requests | CI/CD jobs wait for an approving review ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), job `approval`) |
 | Repository to organisation workflow policy | Workflow files | Workflow guard job and CODEOWNERS review of `/.github/workflows/` ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`.github/CODEOWNERS`](../../.github/CODEOWNERS)) |
 
+### Zone placement per subsystem
+
+| Subsystem | Zone today (this set's reading) | Zone in the target design | Source |
+| --- | --- | --- | --- |
+| CLI, validator, simulator ([`eflow/cli.py`](../../eflow/cli.py), [`eflow/interpreter.py`](../../eflow/interpreter.py)) | Z5 (engineering, CI, simulation) | Z5 for authoring; Z2 for a durable workflow unit if OD-9 selects eFlow | glossary Z5; organisation `architecture.md` §5.1; OD-9 |
+| MCP server and `eflow_validate` ([`eflow/mcp_server.py`](../../eflow/mcp_server.py), [`eflow/mcp_tools.py`](../../eflow/mcp_tools.py)) | Z5, as an engineering tool started by a local MCP client | Not placed: the design names only the runtime `eos-mcpd` at the Z3 boundary (EF-GAP-21) | organisation `architecture.md` gateway unit table; register AO07 |
+| Generated device code (planned) | none | Z0 artifact, subject to the controller's own checks | organisation `architecture.md` §5.3; ADR-207 ratification table |
+| Agent code moved from eAI (EI20) | none | Z3, with Z3 admission (EI14) | ADR-207 decision 4; organisation `architecture.md` §5.3 |
+| CI ([`.github/workflows/`](../../.github/workflows/ci.yml)) | Z5 pull-request CI identity | Z5; no signing identity in pull-request CI | end-to-end flow authority table; ADR-205 decision 8 |
+
+In `diagrams/06-runtime.mmd` eFlow appears as the candidate owner of node `WF` (Z2) and, through `eos-mcpd`, beside node `AGT` (Z3). In `baseline/diagrams/04-daemon-readiness.mmd` the optional `eos-workflowd` (`W`) starts after `eos-trustd` (`T`) and `eos-eventd` (`E`), and the optional MCP adapter (`C`) starts after `W`; none of these units exists. `diagrams/04-hardware-authorization.mmd` does not apply: eFlow generates no hardware artifact, and its planned C output is not a hardware authorization.
+
+## Forbidden flows to deny
+
+The baseline flow matrix lists flow F28 to flow F34 as forbidden ("DENY"). The end-to-end flow authority table assigns flow F28 and flow F33 (with flow F13 and flow F26) to "Workflow and agents". Each row below is a control the design requires of eFlow's target role; none is claimed as implemented, and none is a statement about the current code.
+
+| Flow | Forbidden path | Negative acceptance in the flow matrix | How it applies to eFlow | Host control that exists today |
+| --- | --- | --- | --- | --- |
+| flow F28 | Z3 any to Z0 output or driver | Direct access negative test | Agent code moved into eFlow and `eos-mcpd` must have no path to a HAL or actuator; ADR-207 integration fixture in eFlow `ci.yml` (EI09, EI14, EC14) | Actuator nodes only append to an in-memory log (`_Node.step`, [`eflow/interpreter.py`](../../eflow/interpreter.py)); the MCP modules import only validation ([`eflow/mcp_tools.py`](../../eflow/mcp_tools.py)) |
+| flow F29 | Z3 any to Z1 key export or audit delete | No raw keys or audit deletion | eFlow agents and the workflow unit hold no keys and never delete audit records (flow F17 is append-only) | eFlow holds no keys and writes no files ([DATA-FLOW.md](DATA-FLOW.md#persistence)) |
+| flow F30 | Z2 ordinary or Z3 any to Z4 activation or slot write | No maintenance access without a separate role | An ordinary workflow cannot activate updates (flow F18 needs a separate maintenance approval) | No update or install code in [`eflow/`](../../eflow/) |
+| flow F31 | Z5 coding agent or CI identity to Z5 production signing key | Self-sign or self-approve rejected | eFlow CI and any agent using the `eflow-validate` skill never reach a signing key | Workflow permissions `contents: read`; approval gate; no signing step ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) |
+| flow F32 | Z6 cloud or fleet to Z0 actuator | Remote command bypass fails | Generated Z0 code accepts commands only through the controller ingress (flow F09) | Not applicable today |
+| flow F33 | Z3 model worker to an arbitrary network or device node | Sandbox negative test | Applies to model calls routed through eFlow (register V1018) | No network code in [`eflow/`](../../eflow/) |
+| flow F34 | MQTT any topic to Z0 raw actuation | Broker acknowledgement or retained command is not permission | Applies to generated Z0 code only if it consumes MQTT | Not applicable today |
+
+```mermaid
+flowchart LR
+  subgraph Z3["Z3 agents and MCP (target, incl. eos-mcpd)"]
+    AG["Agent code from eAI"]
+    MCPD["eos-mcpd"]
+  end
+  subgraph Z2["Z2 (target if OD-9 A)"]
+    WF["Durable workflow"]
+  end
+  AG -->|"flow F13 proposal only"| WF
+  MCPD -->|"flow F13"| WF
+  AG -.-x|"flow F28 DENY"| OUT["Z0 output or driver"]
+  AG -.-x|"flow F29 DENY"| KEYS["Z1 keys, audit delete"]
+  WF -.-x|"flow F30 DENY"| UPD["Z4 activation"]
+  CI["Z5 eFlow CI, coding agents"] -.-x|"flow F31 DENY"| SIGN["Z5 signing key"]
+```
+
 ## Identities, keys and signing
 
 eFlow holds no keys, signs nothing and has no identity of its own at runtime. There is no release, so no release signature exists (no `release.yml`, no tags at `1a40d20`). In the target design:
@@ -90,7 +133,7 @@ These are design requirements for eFlow's target role, stated generically. None 
 | Integration fixture showing an agent or MCP tool call cannot cause a device command without an eSec decision and a controller check | ADR-207 Verification table (eFlow and eos `ci.yml`); EI09, EI14 |
 | Isolation claims need enforcement (MPU, MMU, IOMMU, ACL or equivalent) plus tests; names and process boundaries alone are not isolation evidence | ADR-207 decision 10 |
 | Generated device code is a Z0 artifact and carries traceability to its source flow | organisation `architecture.md` §5.3; [`docs/dataflow-design.md`](../dataflow-design.md) "Codegen contract (target)"; ADR-205 decision 1 |
-| A component with open private P0 or P1 security findings cannot enter any profile until they are fixed or owner-accepted | ADR-207 decision 9; EI15 |
+| A component enters a profile only after its open P0 and P1 security work is closed or owner-accepted | ADR-207 decision 9 |
 
 ## Current state
 
@@ -108,4 +151,5 @@ Only gaps that are not security findings are listed.
 | --- | --- | --- |
 | EF-GAP-04: the design does not say how eFlow ships Z2 workflow and Z3 agent or MCP parts with separate identities | organisation `architecture.md` §5.1, §5.3 and gateway unit table; ADR-207 decision 4 | EI14 ([eFlow#30](https://github.com/embeddedos-org/eFlow/issues/30)) |
 | EF-GAP-06: the ADR-207 integration fixture has no job in `ci.yml` yet | [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml); ADR-207 Verification table | EI14 ([eFlow#30](https://github.com/embeddedos-org/eFlow/issues/30)) |
+| EF-GAP-21: the implemented engineering-plane MCP server and its `eflow_validate` tool surface have no zone or plane placement and no contract row; the design places MCP only as the runtime `eos-mcpd` (Z3), EI30 does not list eFlow in its zone list, and EI29 lists the eFlow flow document and the EoSim MCP surfaces but not this tool. The plane assignment alone is covered by EI30's criterion that the adoption map gives every repository a layer or plane; the zone and contract placement of this tool surface is not | [`eflow/mcp_server.py`](../../eflow/mcp_server.py), [`eflow/mcp_tools.py`](../../eflow/mcp_tools.py), [`server.json`](../../server.json); organisation `architecture.md` §5.3 and gateway unit table; backlog EI29 and EI30 acceptance criteria | tracked in [eFlow#32](https://github.com/embeddedos-org/eFlow/issues/32) |
 | EF-GAP-02: no EC14 agent manifest or task budget format to attach Z3 admission rules to | [`schema/eflow-flow.schema.json`](../../schema/eflow-flow.schema.json) is the only schema; contract index EC14 | EI14 ([eFlow#30](https://github.com/embeddedos-org/eFlow/issues/30)) |

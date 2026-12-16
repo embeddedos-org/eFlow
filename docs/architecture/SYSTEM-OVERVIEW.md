@@ -66,13 +66,14 @@ flowchart LR
 | Python package or wheel | None; no `pyproject.toml` or `setup.py` | [`README.md`](../../README.md) ("There is no package manifest yet") |
 | Device firmware | None | [`README.md`](../../README.md) ("Nothing in this repository runs on a device") |
 | Gateway service unit | None | No unit file or service entry point in the tree |
+| Agent skill | Markdown skill, loaded by an agent host from the checkout | [`skills/eflow-validate/SKILL.md`](../../skills/eflow-validate/SKILL.md) |
 
 ## Current state
 
 - The code is 4 Python modules plus package files under [`eflow/`](../../eflow/): `interpreter.py`, `cli.py`, `mcp_server.py`, `mcp_tools.py`, `__init__.py` (version `0.1.0`) and `__main__.py`.
 - Six node types are registered in `REGISTRY` in [`eflow/interpreter.py`](../../eflow/interpreter.py); `sensor.tmp117` is simulated as a sine wave and actuator and console nodes write to an in-memory log.
 - Two example flows: [`eflow/flows/temp_monitor.json`](../../eflow/flows/temp_monitor.json) and [`eflow/flows/fan_control.json`](../../eflow/flows/fan_control.json).
-- Seven pytest modules under [`tests/`](../../tests/) run in CI ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), job `test`).
+- Seven pytest modules (82 collected tests) under [`tests/`](../../tests/) run in CI ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), job `test`).
 - An agent skill documents the validate discipline: [`skills/eflow-validate/SKILL.md`](../../skills/eflow-validate/SKILL.md).
 - The source-controlled wiki pages in [`docs/wiki/`](../wiki/Home.md) predate the prototype; [`README.md`](../../README.md) says so.
 
@@ -80,7 +81,8 @@ flowchart LR
 
 - **Current role narrowed to host authoring** (ADR-207 ratification table, eFlow row; adoption map). This set records the host-only role as current state.
 - **Durable task execution at L8, Z2**, only if OD-9 selects eFlow (OD-9 option A). Under option B eFlow stays an authoring and code-generation tool. EI14 carries the agent containment work; end-to-end flow stage 10, item 20, records the missing owner.
-- **EC14 producer**: agent manifest, task budget and retrieval policy, with eVera and eDB (contract index).
+- **EC14 producer**: agent manifest, task budget and retrieval policy, with eVera, eDB and eSyncBridge-Agents (contract index).
+- **Catalog and register placement**: implementation home of the "Durable workflow" cluster and co-home of "Agent/MCP" (with eVera) and "Context fabric" (with eDB and eSec) in the component catalog; owner or co-owner of 20 capability register entries, all `planned_unverified` (E03, E05, E10, G11, I14, J10, K08, K09, S2-06, S2-17, S2-25, S2-43, S2-44, AO01, AO02, AO04, AO06, AO07, V1018, V1019). Their status per entry is in the [README traceability table](README.md#design-flow-traceability). No catalog cluster or register entry covers what the repository implements today (EF-GAP-18).
 - **Receives agent code from eAI** under EI20 (ADR-207 decision 4).
 - **MCP binding**: `eos-mcpd` (optional) is owned by eFlow and eSec at the Z3 boundary (organisation `architecture.md`, gateway unit table, EI14).
 - **Generated device code is a Z0 artifact** (organisation `architecture.md` §5.3) and must stay subject to the controller's own checks (ADR-207 decision 2).
@@ -91,6 +93,6 @@ flowchart LR
 | --- | --- | --- |
 | EF-GAP-01: no durable task execution; the only executor is the tick simulator | [`eflow/interpreter.py`](../../eflow/interpreter.py) `run_flow`; organisation `architecture.md` L8 row; OD-9 | EI14 ([eFlow#30](https://github.com/embeddedos-org/eFlow/issues/30)) |
 | EF-GAP-03: target code generation (the Z0 artifact) is not implemented and no backlog item owns it | [`README.md`](../../README.md) "Not implemented yet"; [`docs/dataflow-design.md`](../dataflow-design.md) "Codegen contract (target)" | [eFlow#32](https://github.com/embeddedos-org/eFlow/issues/32) |
-| EF-GAP-16: no contract row for the flow document exchanged with EoStudio, and no EoStudio or EoSim integration in the tree | [`docs/dataflow-design.md`](../dataflow-design.md) goal 3; [`eflow/interpreter.py`](../../eflow/interpreter.py) module docstring names EoSim replay; contract index has no flow-document row | [eFlow#32](https://github.com/embeddedos-org/eFlow/issues/32) |
-| EF-GAP-14: "visual dataflow authoring" wording in the MCP registry description, the package docstring and `AGENTS.md` describes a capability this repository does not contain; not verified | [`server.json`](../../server.json) `description`; [`eflow/__init__.py`](../../eflow/__init__.py) line 1; [`AGENTS.md`](../../AGENTS.md) line 3; [`README.md`](../../README.md) lists visual editors as "Not implemented yet" | [eFlow#32](https://github.com/embeddedos-org/eFlow/issues/32) |
+| EF-GAP-16: no contract row for the flow document exchanged with EoStudio, and no EoStudio or EoSim integration in the tree | [`docs/dataflow-design.md`](../dataflow-design.md) goal 3; [`eflow/interpreter.py`](../../eflow/interpreter.py) module docstring names EoSim replay; contract index has no flow-document row | [eFlow#32](https://github.com/embeddedos-org/eFlow/issues/32); EI29 ([embeddedos-stack#71](https://github.com/embeddedos-org/embeddedos-stack/issues/71)) |
+| EF-GAP-14: "visual dataflow authoring" wording in the MCP registry description, the package docstring and `AGENTS.md` describes a capability this repository does not contain; not verified | [`server.json`](../../server.json) `description`; [`eflow/__init__.py`](../../eflow/__init__.py) line 1; [`AGENTS.md`](../../AGENTS.md) line 3; [`README.md`](../../README.md) lists visual editors as "Not implemented yet" | [eFlow#32](https://github.com/embeddedos-org/eFlow/issues/32); related EI16 ([.github#57](https://github.com/embeddedos-org/.github/issues/57)) |
 | EF-GAP-15: wiki sources and `llms.txt` describe an earlier state (no build inputs, no tests, "draft, pre-implementation") | [`docs/wiki/Development.md`](../wiki/Development.md) "Tests found": "None found"; [`llms.txt`](../../llms.txt) heading "The dataflow model (draft, pre-implementation)"; [`tests/`](../../tests/) exists | [eFlow#32](https://github.com/embeddedos-org/eFlow/issues/32) |
