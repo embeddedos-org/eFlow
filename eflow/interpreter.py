@@ -41,23 +41,34 @@ class Port:
 
 @dataclass
 class NodeSpec:
-    """A node type's static shape: its ports."""
+    """A node type's static shape: its ports and known params."""
 
     ntype: str
     inputs: Dict[str, str] = field(default_factory=dict)  # port -> ptype
     outputs: Dict[str, str] = field(default_factory=dict)
+    known_params: frozenset = field(default_factory=frozenset)
 
 
 # Seed registry from docs/dataflow-design.md.
 REGISTRY: Dict[str, NodeSpec] = {
-    "sensor.tmp117": NodeSpec("sensor.tmp117", {}, {"out": "float"}),
+    "sensor.tmp117": NodeSpec(
+        "sensor.tmp117", {}, {"out": "float"},
+        frozenset({"addr", "rate_hz", "unit"})),
     "filter.moving_avg": NodeSpec(
-        "filter.moving_avg", {"in": "float"}, {"out": "float"}),
+        "filter.moving_avg", {"in": "float"}, {"out": "float"},
+        frozenset({"window"})),
     "logic.threshold": NodeSpec(
-        "logic.threshold", {"in": "float"}, {"out": "bool"}),
-    "actuator.pwm_fan": NodeSpec("actuator.pwm_fan", {"duty": "float"}, {}),
-    "actuator.gpio_led": NodeSpec("actuator.gpio_led", {"on": "bool"}, {}),
-    "debug.console": NodeSpec("debug.console", {"in": "any"}, {}),
+        "logic.threshold", {"in": "float"}, {"out": "bool"},
+        frozenset({"level", "hysteresis"})),
+    "actuator.pwm_fan": NodeSpec(
+        "actuator.pwm_fan", {"duty": "float"}, {},
+        frozenset({"pin", "freq_hz"})),
+    "actuator.gpio_led": NodeSpec(
+        "actuator.gpio_led", {"on": "bool"}, {},
+        frozenset({"pin"})),
+    "debug.console": NodeSpec(
+        "debug.console", {"in": "any"}, {},
+        frozenset()),
 }
 
 
@@ -90,14 +101,22 @@ def _is_number(value: Any) -> bool:
 _MAX_WINDOW = 2**31 - 1
 
 
-def _check_params(node_id: str, ntype: str, params: Dict[str, Any]) -> None:
-    """Reject param values that step() cannot use, at load time.
+def _check_params(node_id: str, ntype: str, params: Dict[str, Any],
+                   known_params: frozenset) -> None:
+    """Reject unknown param names and unusable values at load time.
 
-    Without this a bad value only fails inside step(): window 0 divides by
-    zero on the first tick, and a negative or non-integer window or a
-    non-numeric level raises a bare ValueError/TypeError, so ``eflow
-    validate`` and ``eflow run`` crash instead of reporting the error.
+    Unknown params are silently ignored at runtime (the default kicks in),
+    so a typo like ``windw`` gives the wrong behaviour with no warning.
+    Bad values are caught here too: window 0 divides by zero on the first
+    tick, and a negative or non-integer window or a non-numeric level
+    raises a bare ValueError/TypeError, so ``eflow validate`` and
+    ``eflow run`` crash instead of reporting the error.
     """
+    unknown = set(params) - known_params
+    if unknown:
+        raise FlowError(
+            f"node {node_id!r}: unknown param(s) {sorted(unknown)} "
+            f"for type {ntype!r} (known: {sorted(known_params)})")
     if ntype == "filter.moving_avg" and "window" in params:
         window = params["window"]
         if not (isinstance(window, int) and not isinstance(window, bool)
@@ -117,10 +136,13 @@ class _Node:
     """A live node instance: params + per-tick private state."""
 
     def __init__(self, node_id: str, spec: NodeSpec, params: Dict[str, Any]):
-        _check_params(node_id, spec.ntype, params)
+        _check_params(node_id, spec.ntype, params, spec.known_params)
         self.id = node_id
         self.spec = spec
-        self.params = params
+        # Snapshot: load() validated this mapping, but the caller still owns
+        # it. Keeping the caller's object would let a later mutation put an
+        # unvalidated param into the node.
+        self.params = dict(params)
         self._window: deque = deque(maxlen=params.get("window", 8))
         self._last_bool = False
 
