@@ -37,6 +37,20 @@ class TestLoad:
         _, _, order = load(flow)
         assert order == ["a", "b", "c"]
 
+    def test_topo_order_places_smallest_ready_id_first(self):
+        # Determinism contract for EoSim replay: among the nodes whose
+        # inputs are all placed, the smallest id always goes next, whatever
+        # order the document lists nodes and edges in.
+        nodes = [{"id": nid, "type": "sensor.tmp117"}
+                 for nid in ("s3", "s1", "s2")]
+        nodes += [{"id": nid, "type": "debug.console"}
+                  for nid in ("d9", "a0", "c5")]
+        edges = [{"from": "s3:out", "to": "a0:in"},
+                 {"from": "s2:out", "to": "c5:in"},
+                 {"from": "s1:out", "to": "d9:in"}]
+        _, _, order = load(_mini(nodes, edges))
+        assert order == ["s1", "d9", "s2", "c5", "s3", "a0"]
+
     def test_cycle_rejected_with_path(self):
         flow = _mini(
             [{"id": "a", "type": "filter.moving_avg", "params": {}},
