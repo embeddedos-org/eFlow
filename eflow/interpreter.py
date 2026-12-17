@@ -14,6 +14,7 @@ same outputs, so EoSim can replay flows tick-for-tick.
 
 from __future__ import annotations
 
+import heapq
 import json
 import math
 import sys
@@ -240,15 +241,18 @@ def _topo_sort(nodes: Dict[str, _Node],
         deps[dst].add(src)
         rdeps[src].add(dst)
     order: List[str] = []
-    ready = sorted(nid for nid, d in deps.items() if not d)
+    # Min-heap of ready ids: always place the smallest ready id next, so the
+    # order is deterministic. A heap keeps that O(log V) per node; popping
+    # the front of a re-sorted list made wide flows quadratic.
+    ready = [nid for nid, d in deps.items() if not d]
+    heapq.heapify(ready)
     while ready:
-        nid = ready.pop(0)
+        nid = heapq.heappop(ready)
         order.append(nid)
-        for nxt in sorted(rdeps[nid]):
+        for nxt in rdeps[nid]:
             deps[nxt].discard(nid)
             if not deps[nxt]:
-                ready.append(nxt)
-        ready.sort()
+                heapq.heappush(ready, nxt)
     if len(order) != len(nodes):
         cycle = _find_cycle(deps)
         raise FlowError(
