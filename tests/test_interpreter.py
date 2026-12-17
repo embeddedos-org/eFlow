@@ -240,6 +240,49 @@ class TestParams:
                        ticks=3)
         assert len(log["console"]) == 3
 
+    @pytest.mark.parametrize("ntype, params, match", [
+        ("filter.moving_avg", {"windw": 3}, "unknown param.*'windw'"),
+        ("filter.moving_avg", {"window": 4, "extra": 1}, "unknown param.*'extra'"),
+        ("logic.threshold", {"lvl": 30}, "unknown param.*'lvl'"),
+        ("actuator.pwm_fan", {"Pin": "A0"}, "unknown param.*'Pin'"),
+        ("actuator.gpio_led", {"colour": "red"}, "unknown param.*'colour'"),
+        ("debug.console", {"format": "hex"}, "unknown param.*'format'"),
+        ("sensor.tmp117", {"bus": "i2c1"}, "unknown param.*'bus'"),
+    ])
+    def test_unknown_param_rejected_at_load(self, ntype, params, match):
+        """A misspelled or unrecognised param must be rejected, not silently
+        ignored (falling back to the default value)."""
+        # Build a minimal valid flow with the target node and params.
+        # Source nodes need no input edges; sink/filter nodes need a source.
+        nodes = [{"id": "n", "type": ntype, "params": params}]
+        edges = []
+        from eflow.interpreter import REGISTRY
+        spec = REGISTRY[ntype]
+        if spec.inputs:
+            nodes.insert(0, {"id": "src", "type": "sensor.tmp117", "params": {}})
+            for port, ptype in spec.inputs.items():
+                edges.append({"from": "src:out", "to": f"n:{port}"})
+        with pytest.raises(FlowError, match=match):
+            load(_mini(nodes, edges))
+
+    def test_known_params_accepted(self):
+        """Params that the node type documents must be accepted."""
+        flow = _mini(
+            [{"id": "s", "type": "sensor.tmp117",
+              "params": {"addr": "0x48", "rate_hz": 1}},
+             {"id": "f", "type": "filter.moving_avg",
+              "params": {"window": 4}},
+             {"id": "t", "type": "logic.threshold",
+              "params": {"level": 27, "hysteresis": 1}},
+             {"id": "led", "type": "actuator.gpio_led",
+              "params": {"pin": "PC13"}}],
+            [{"from": "s:out", "to": "f:in"},
+             {"from": "f:out", "to": "t:in"},
+             {"from": "t:out", "to": "led:on"}],
+        )
+        nodes, edges, order = load(flow)
+        assert len(order) == 4
+
 
 class TestTick:
     def test_tick_returns_port_values(self):

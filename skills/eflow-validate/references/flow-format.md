@@ -31,6 +31,12 @@ Edge object (no extra keys):
 - Every node `type` must be in the interpreter's `REGISTRY` (current
   v1 set: `sensor.tmp117`, `filter.moving_avg`, `logic.threshold`,
   `actuator.pwm_fan`, `actuator.gpio_led`, `debug.console`).
+- Params must use known names for the node type; unknown params are
+  rejected (a typo like `windw` would silently fall back to the
+  default). Known params: `sensor.tmp117` `addr`, `rate_hz`;
+  `filter.moving_avg` `window`; `logic.threshold` `level`,
+  `hysteresis`; `actuator.pwm_fan` `pin`; `actuator.gpio_led` `pin`;
+  `debug.console` (none).
 - Params the interpreter reads must be usable: `filter.moving_avg`
   `window` is an integer from 1 to 2147483647 (2^31 - 1; default 8);
   `logic.threshold` `level` and `hysteresis` are finite numbers
