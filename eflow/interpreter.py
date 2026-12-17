@@ -304,22 +304,37 @@ def _find_cycle(deps: Dict[str, set]) -> List[str]:
     return cycle + [cycle[0]]
 
 
+# One entry per node, in topological order: the node id, the node, and its
+# input wiring as (dst_port, (src_id, src_port)) pairs.
+_Plan = List[Tuple[str, _Node, Tuple[Tuple[str, Tuple[str, str]], ...]]]
+
+
+def _plan(nodes: Dict[str, _Node],
+          edges: List[Tuple[str, str, str, str]],
+          order: List[str]) -> _Plan:
+    """Index the edges by destination once, so a tick does not have to."""
+    by_dst: Dict[str, List[Tuple[str, Tuple[str, str]]]] = {}
+    for src, sport, dst, dport in edges:
+        by_dst.setdefault(dst, []).append((dport, (src, sport)))
+    return [(nid, nodes[nid], tuple(by_dst.get(nid, ()))) for nid in order]
+
+
+def _tick_planned(plan: _Plan, tick_no: int,
+                  log: Dict[str, List[Any]]) -> Dict[Tuple[str, str], Any]:
+    values: Dict[Tuple[str, str], Any] = {}
+    for nid, node, wires in plan:
+        inputs = {dport: values[src] for dport, src in wires}
+        for port, v in node.step(inputs, tick_no, log).items():
+            values[(nid, port)] = v
+    return values
+
+
 def tick(nodes: Dict[str, _Node],
          edges: List[Tuple[str, str, str, str]],
          order: List[str], tick_no: int,
          log: Dict[str, List[Any]]) -> Dict[Tuple[str, str], Any]:
     """Step every node once in topological order; return port values."""
-    values: Dict[Tuple[str, str], Any] = {}
-    by_dst: Dict[str, List[Tuple[str, str, str]]] = {}
-    for src, sport, dst, dport in edges:
-        by_dst.setdefault(dst, []).append((src, sport, dport))
-    for nid in order:
-        inputs = {dport: values[(src, sport)]
-                  for src, sport, dport in by_dst.get(nid, [])}
-        outputs = nodes[nid].step(inputs, tick_no, log)
-        for port, v in outputs.items():
-            values[(nid, port)] = v
-    return values
+    return _tick_planned(_plan(nodes, edges, order), tick_no, log)
 
 
 def run_flow(flow: Dict[str, Any], ticks: int = 20) -> Dict[str, List[Any]]:
@@ -328,9 +343,10 @@ def run_flow(flow: Dict[str, Any], ticks: int = 20) -> Dict[str, List[Any]]:
         raise FlowError(
             f"ticks must be a positive integer, got {ticks!r}")
     nodes, edges, order = load(flow)
+    plan = _plan(nodes, edges, order)  # the graph is fixed for the whole run
     log: Dict[str, List[Any]] = {}
     for t in range(ticks):
-        tick(nodes, edges, order, t, log)
+        _tick_planned(plan, t, log)
     return log
 
 

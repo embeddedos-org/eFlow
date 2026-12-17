@@ -338,3 +338,13 @@ class TestTick:
         nodes, edges, order = load(_flow("temp_monitor.json"))
         vals = tick(nodes, edges, order, 0, {})
         assert vals[("temp", "out")] == pytest.approx(25.0)
+
+    @pytest.mark.parametrize("name", ["temp_monitor.json", "fan_control.json"])
+    def test_run_flow_matches_public_tick_loop(self, name):
+        # run_flow() indexes the edges once per run instead of once per
+        # tick; its log must stay identical to stepping tick() by hand.
+        nodes, edges, order = load(_flow(name))
+        log = {}
+        for t in range(12):
+            tick(nodes, edges, order, t, log)
+        assert run_flow(_flow(name), ticks=12) == log
