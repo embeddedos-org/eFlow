@@ -140,6 +140,15 @@ class TestLoad:
         with pytest.raises(FlowError, match="version"):
             load({"flow": "t", "version": 99, "nodes": [], "edges": []})
 
+    def test_boolean_version_rejected(self):
+        flow = _mini(
+            [{"id": "a", "type": "sensor.tmp117", "params": {}}],
+            [],
+        )
+        flow["version"] = True
+        with pytest.raises(FlowError, match="version"):
+            load(flow)
+
     def test_any_port_warns(self):
         flow = _mini(
             [{"id": "a", "type": "sensor.tmp117", "params": {}},
