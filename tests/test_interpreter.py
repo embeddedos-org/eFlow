@@ -265,6 +265,46 @@ class TestParams:
         with pytest.raises(FlowError, match=match):
             load(_mini(nodes, edges))
 
+    @pytest.mark.parametrize("ntype, params", [
+        # docs/dataflow-design.md:73 -- "actuator.pwm_fan ... params: pin, freq_hz"
+        ("actuator.pwm_fan", {"pin": "PB3", "freq_hz": 25000}),
+        # docs/dataflow-design.md:64 -- units live in params ("unit": "celsius")
+        ("sensor.tmp117", {"addr": "0x48", "rate_hz": 1, "unit": "celsius"}),
+    ])
+    def test_documented_params_accepted(self, ntype, params):
+        """Params the design document lists must load.
+
+        The registry comment says it is seeded from docs/dataflow-design.md,
+        so rejecting a param that document spells out is a regression against
+        the published contract, not a stricter check.
+        """
+        from eflow.interpreter import REGISTRY
+        nodes = [{"id": "n", "type": ntype, "params": params}]
+        edges = []
+        spec = REGISTRY[ntype]
+        if spec.inputs:
+            nodes.insert(0, {"id": "src", "type": "sensor.tmp117", "params": {}})
+            for port, ptype in spec.inputs.items():
+                edges.append({"from": "src:out", "to": f"n:{port}"})
+        loaded, _, _ = load(_mini(nodes, edges))
+        assert loaded["n"].params == params
+
+    def test_node_params_are_snapshotted(self):
+        """load() validates the caller's mapping; the node must not alias it.
+
+        Otherwise a mutation after load() puts a param into the node that
+        load() itself would reject.
+        """
+        params = {"level": 25}
+        nodes = [{"id": "src", "type": "sensor.tmp117", "params": {}},
+                 {"id": "n", "type": "logic.threshold", "params": params}]
+        edges = [{"from": "src:out", "to": "n:in"}]
+        loaded, _, _ = load(_mini(nodes, edges))
+        node = loaded["n"]
+        assert node.params is not params
+        params["bogus_param"] = 1
+        assert "bogus_param" not in node.params
+
     def test_known_params_accepted(self):
         """Params that the node type documents must be accepted."""
         flow = _mini(

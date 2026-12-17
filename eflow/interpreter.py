@@ -53,7 +53,7 @@ class NodeSpec:
 REGISTRY: Dict[str, NodeSpec] = {
     "sensor.tmp117": NodeSpec(
         "sensor.tmp117", {}, {"out": "float"},
-        frozenset({"addr", "rate_hz"})),
+        frozenset({"addr", "rate_hz", "unit"})),
     "filter.moving_avg": NodeSpec(
         "filter.moving_avg", {"in": "float"}, {"out": "float"},
         frozenset({"window"})),
@@ -62,7 +62,7 @@ REGISTRY: Dict[str, NodeSpec] = {
         frozenset({"level", "hysteresis"})),
     "actuator.pwm_fan": NodeSpec(
         "actuator.pwm_fan", {"duty": "float"}, {},
-        frozenset({"pin"})),
+        frozenset({"pin", "freq_hz"})),
     "actuator.gpio_led": NodeSpec(
         "actuator.gpio_led", {"on": "bool"}, {},
         frozenset({"pin"})),
@@ -139,7 +139,10 @@ class _Node:
         _check_params(node_id, spec.ntype, params, spec.known_params)
         self.id = node_id
         self.spec = spec
-        self.params = params
+        # Snapshot: load() validated this mapping, but the caller still owns
+        # it. Keeping the caller's object would let a later mutation put an
+        # unvalidated param into the node.
+        self.params = dict(params)
         self._window: deque = deque(maxlen=params.get("window", 8))
         self._last_bool = False
 
