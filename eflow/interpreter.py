@@ -354,15 +354,51 @@ def run_flow(flow: Dict[str, Any], ticks: int = 20) -> Dict[str, List[Any]]:
     return log
 
 
+def _loads(flow: Any) -> bool:
+    """Whether load() gets through ``flow`` without tripping over its shape."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            load(flow)
+    except (AttributeError, KeyError, TypeError):
+        return False
+    return True
+
+
 def main(argv: List[str] | None = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(description="eFlow host interpreter (v1)")
     ap.add_argument("flow", help="flow JSON file")
     ap.add_argument("--ticks", type=int, default=20)
     args = ap.parse_args(argv)
-    with open(args.flow, encoding="utf-8") as f:
-        flow = json.load(f)
-    log = run_flow(flow, args.ticks)
+    errors: List[str] = []
+    try:
+        with open(args.flow, encoding="utf-8") as f:
+            flow = json.load(f)
+    except OSError as exc:
+        errors = [f"cannot read file: {exc.strerror or exc}"]
+    except ValueError as exc:  # not JSON, or not UTF-8
+        errors = [f"invalid JSON: {exc}"]
+    else:
+        try:
+            log = run_flow(flow, args.ticks)
+        except FlowError as exc:
+            errors = [str(exc)]
+        except (AttributeError, KeyError, TypeError):
+            # load() expects the schema's shape; name what is wrong with it.
+            # A flow that does load is not at fault, so its error is raised.
+            if _loads(flow):
+                raise
+            # Imported here because cli imports this module.
+            from .cli import validate_structure
+            errors = validate_structure(flow)
+            if not errors:
+                raise
+    if errors:
+        for error in errors:
+            print(f"eflow.interpreter: {args.flow}: {error}", file=sys.stderr)
+        return 2
+
     for sink, entries in log.items():
         print(f"== {sink} ({len(entries)} samples) ==")
         for e in entries[-5:]:
